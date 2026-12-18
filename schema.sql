@@ -1,0 +1,6 @@
+CREATE TABLE IF NOT EXISTS devices (
+  id TEXT PRIMARY KEY,
+  key_hash TEXT NOT NULL,
+  token TEXT NOT NULL UNIQUE,
+  updated_at INTEGER NOT NULL
+);

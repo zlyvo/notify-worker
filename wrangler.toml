@@ -1,0 +1,9 @@
+name = "notify-push"
+main = "index.mjs"
+compatibility_date = "2025-04-01"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "notify-push"
+database_id = "REPLACE_WITH_D1_ID"

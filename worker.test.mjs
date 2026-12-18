@@ -71,3 +71,40 @@ test('OAuth signature, refreshed token, nested payload, caching and FCM failures
   assert.equal((await post()).status, 410)
   assert.equal(grants, 1)
 })
+
+test('Worker rejects redirects without forwarding OAuth or FCM credentials', async t => {
+  const { call, env, device } = fixture()
+  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
+  env.FIREBASE_SERVICE_ACCOUNT = JSON.stringify({
+    private_key: privateKey.export({ format: 'pem', type: 'pkcs8' }),
+    private_key_id: crypto.randomUUID(), client_email: 'test@example.org', project_id: 'notify-82a89'
+  })
+  await call('register', env.REGISTER_TOKEN, device)
+  const requests = []
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    requests.push([new URL(url).hostname, options.redirect])
+    if (requests.length === 2) return Response.json({ access_token: 'test', expires_in: 3600 })
+    return Response.redirect('https://other.example/', 307)
+  })
+  const post = () => call('webhook/' + device.id, env.WEBHOOK_TOKEN, { title: 'Test' })
+  const oauth = await post()
+  assert.equal(oauth.status, 502)
+  assert.deepEqual(await oauth.json(), { error: 'Firebase OAuth failed' })
+  const fcm = await post()
+  assert.equal(fcm.status, 502)
+  assert.deepEqual(await fcm.json(), { error: 'FCM request failed' })
+  assert.deepEqual(requests, [
+    ['oauth2.googleapis.com', 'manual'],
+    ['oauth2.googleapis.com', 'manual'],
+    ['fcm.googleapis.com', 'manual']
+  ])
+})
+
+test('malformed service account returns a safe configuration error', async () => {
+  const { call, env, device } = fixture()
+  await call('register', env.REGISTER_TOKEN, device)
+  env.FIREBASE_SERVICE_ACCOUNT = 'invalid secret'
+  const response = await call('webhook/' + device.id, env.WEBHOOK_TOKEN, {})
+  assert.equal(response.status, 503)
+  assert.deepEqual(await response.json(), { error: 'Invalid FIREBASE_SERVICE_ACCOUNT' })
+})

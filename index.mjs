@@ -9,6 +9,15 @@ const error = (status, message) => Response.json({ error: message }, { status })
 const done = () => new Response(null, { status: 204 })
 let cached
 
+async function postGoogle(url, options) {
+  // Workers with compatibility date 2025-04-01 support only manual and follow.
+  const response = await fetch(url, {
+    ...options, method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(10000)
+  })
+  if (response.status >= 300 && response.status < 400) throw new Error('Unexpected Google redirect')
+  return response
+}
+
 async function accessToken(account) {
   const now = Math.floor(Date.now() / 1000)
   if (cached?.key === account.private_key_id && cached?.expires > now) return cached.token
@@ -21,8 +30,7 @@ async function accessToken(account) {
     scope: 'https://www.googleapis.com/auth/firebase.messaging'
   })
   const signature = await crypto.subtle.sign(algorithm, key, bytes(unsigned))
-  const response = await fetch(oauth, {
-    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
+  const response = await postGoogle(oauth, {
     body: new URLSearchParams({
       grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
       assertion: unsigned + '.' + b64(new Uint8Array(signature))
@@ -37,11 +45,18 @@ async function accessToken(account) {
 async function deliver(env, id, device, payload) {
   const data = { device: id, payload: JSON.stringify(payload), source: 'FCM' }
   if (bytes(JSON.stringify(data)).length > 4000) return error(413, 'Payload exceeds FCM limit')
-  const account = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT)
+  let account
+  try {
+    account = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT)
+    if (!account?.private_key || !account.client_email || !account.private_key_id) throw new Error()
+  } catch {
+    return error(503, 'Invalid FIREBASE_SERVICE_ACCOUNT')
+  }
   if (account.project_id !== 'notify-82a89') return error(503, 'Firebase project mismatch')
-  const token = await accessToken(account)
-  const response = await fetch('https://fcm.googleapis.com/v1/projects/notify-82a89/messages:send', {
-    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
+  let token
+  try { token = await accessToken(account) }
+  catch { return error(502, 'Firebase OAuth failed') }
+  const response = await postGoogle('https://fcm.googleapis.com/v1/projects/notify-82a89/messages:send', {
     headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
     body: JSON.stringify({ message: { token: device.token, data, android: { priority: 'HIGH' } } })
   })
@@ -83,7 +98,8 @@ async function handle(request, env) {
   try { body = JSON.parse(raw) } catch { return error(400, 'Invalid JSON') }
   if (!body || Array.isArray(body) || typeof body !== 'object') return error(400, 'Expected JSON object')
   if (send) {
-    return deliver(env, id, device, body)
+    try { return await deliver(env, id, device, body) }
+    catch { return error(502, 'FCM request failed') }
   }
   if (typeof body.token !== 'string' || !/^\S{1,4096}$/.test(body.token)) return error(400, 'Invalid device token')
   if (registration) {

@@ -56,3 +56,12 @@ HTTP 202 berarti FCM menerima permintaan. Periksa notifikasi di HP dan tab **His
 | POST /api/webhook/{id} | WEBHOOK_TOKEN | Mengirim objek JSON melalui FCM |
 
 Jika HTTP 401 muncul, cek jenis token. Untuk 404 atau 410 saat mengirim, hubungkan ulang perangkat dan salin URL baru. Untuk 502, cek konfigurasi D1, izin service account dan API FCM. Gunakan **Disconnect device** sebelum menghapus aplikasi agar entri D1 ikut terhapus.
+
+### Diagnosis webhook
+
+- `Invalid FIREBASE_SERVICE_ACCOUNT` berarti secret harus berisi JSON lengkap kunci service account dari Firebase Admin SDK.
+- `Firebase OAuth failed` berarti Worker gagal memperoleh token Google. Periksa kunci privat, status service account dan koneksi OAuth.
+- `FCM request failed` berarti permintaan ke FCM gagal atau responsnya tidak dapat dibaca.
+- `FCM rejected notification` berarti FCM menolak permintaan. Periksa izin pengiriman, status Firebase Cloud Messaging API dan kesesuaian proyek perangkat.
+
+Saat memperbarui Worker, pastikan nama target deploy sesuai dengan Worker yang melayani URL webhook. Gunakan `npx wrangler@4 deploy --name NAMA_WORKER` jika namanya berbeda dari `wrangler.toml`.

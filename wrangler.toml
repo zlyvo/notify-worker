@@ -6,4 +6,4 @@ workers_dev = true
 [[d1_databases]]
 binding = "DB"
 database_name = "notify-push"
-database_id = "REPLACE_WITH_D1_ID"
+database_id = "34328e7a-67d0-4436-b6ba-a7a7c3e4af27"
